@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired
 
 from langchain_core.messages import AIMessage, ToolCall, ToolMessage
-from langgraph.channels.untracked_value import UntrackedValue
 from langgraph.typing import ContextT
 from typing_extensions import override
 
@@ -47,7 +46,7 @@ class ToolCallLimitState(AgentState[ResponseT]):
     """
 
     thread_tool_call_count: NotRequired[Annotated[dict[str, int], PrivateStateAttr]]
-    run_tool_call_count: NotRequired[Annotated[dict[str, int], UntrackedValue, PrivateStateAttr]]
+    run_tool_call_count: NotRequired[Annotated[dict[str, int], PrivateStateAttr]]
 
 
 def _build_tool_message_content(tool_name: str | None) -> str:
@@ -253,6 +252,24 @@ class ToolCallLimitMiddleware(AgentMiddleware[ToolCallLimitState[ResponseT], Con
         self.thread_limit = thread_limit
         self.run_limit = run_limit
         self.exit_behavior = exit_behavior
+
+    @override
+    def before_agent(
+        self, state: ToolCallLimitState[ResponseT], runtime: Runtime[ContextT]
+    ) -> dict[str, Any]:
+        """Reset run-scoped counters at the start of a new invocation.
+
+        Unlike thread counters, run counters must persist across checkpoint resumes
+        (for example, human-in-the-loop interrupts) but reset for a new invocation.
+        """
+        return {"run_tool_call_count": {}}
+
+    @override
+    async def abefore_agent(
+        self, state: ToolCallLimitState[ResponseT], runtime: Runtime[ContextT]
+    ) -> dict[str, Any]:
+        """Async counterpart of before_agent."""
+        return self.before_agent(state, runtime)
 
     @property
     def name(self) -> str:
