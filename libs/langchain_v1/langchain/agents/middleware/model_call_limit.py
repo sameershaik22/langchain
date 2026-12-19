@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired
 
 from langchain_core.messages import AIMessage
-from langgraph.channels.untracked_value import UntrackedValue
 from typing_extensions import override
 
 from langchain.agents.middleware.types import (
@@ -31,7 +30,7 @@ class ModelCallLimitState(AgentState[ResponseT]):
     """
 
     thread_model_call_count: NotRequired[Annotated[int, PrivateStateAttr]]
-    run_model_call_count: NotRequired[Annotated[int, UntrackedValue, PrivateStateAttr]]
+    run_model_call_count: NotRequired[Annotated[int, PrivateStateAttr]]
 
 
 def _build_limit_exceeded_message(
@@ -162,6 +161,24 @@ class ModelCallLimitMiddleware(
         self.thread_limit = thread_limit
         self.run_limit = run_limit
         self.exit_behavior = exit_behavior
+
+    @override
+    def before_agent(
+        self, state: ModelCallLimitState[ResponseT], runtime: Runtime[ContextT]
+    ) -> dict[str, Any]:
+        """Reset the run-scoped counter for each new invocation.
+
+        The counter remains checkpointed across interrupt/resume cycles within the
+        same invocation, so the configured run limit cannot be bypassed by resuming.
+        """
+        return {"run_model_call_count": 0}
+
+    @override
+    async def abefore_agent(
+        self, state: ModelCallLimitState[ResponseT], runtime: Runtime[ContextT]
+    ) -> dict[str, Any]:
+        """Async counterpart of before_agent."""
+        return self.before_agent(state, runtime)
 
     @hook_config(can_jump_to=["end"])
     @override
